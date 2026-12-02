@@ -1,4 +1,4 @@
-// Google / Apple sign-in for the mobile apps.
+// Sign in with Apple for the mobile apps (Google/GitHub reuse the website login, see mobile-oauth.ts).
 //
 // The app gets an ID token from Google or Apple and posts it to /api/auth/mobile.
 // We verify the token's signature against the provider's public keys, then find
@@ -15,23 +15,6 @@ const supabase = createClient(
 );
 
 const list = (v?: string) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
-
-// ── Google ────────────────────────────────────────────────────────────────
-
-const googleJwks = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
-
-export async function verifyGoogleIdToken(idToken: string) {
-  // iOS client ID (from the app) + the web client ID NextAuth already uses.
-  const audience = [...list(process.env.GOOGLE_IOS_CLIENT_ID), ...list(process.env.GOOGLE_CLIENT_ID)];
-  if (audience.length === 0) throw new Error("Google sign-in is not configured.");
-  const { payload } = await jwtVerify(idToken, googleJwks, {
-    issuer: ["accounts.google.com", "https://accounts.google.com"],
-    audience,
-  });
-  const email = typeof payload.email === "string" ? payload.email.toLowerCase() : null;
-  if (!email || payload.email_verified === false) throw new Error("Your Google account email isn't verified.");
-  return { email, name: typeof payload.name === "string" ? payload.name : null };
-}
 
 // ── Apple ─────────────────────────────────────────────────────────────────
 
@@ -103,7 +86,7 @@ type UserRow = any;
 const COLUMNS = `${MOBILE_USER_COLUMNS}, force_logout, apple_user_id`;
 
 export async function findOrCreateSocialUser(opts: {
-  provider: "google" | "apple";
+  provider: "apple";
   email: string | null;
   name: string | null;
   appleSub?: string;
