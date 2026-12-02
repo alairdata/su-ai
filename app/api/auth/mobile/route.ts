@@ -5,7 +5,7 @@ import {
   signMobileToken,
   verifyMobileToken,
 } from "@/lib/mobile-auth";
-import { isVipEmail } from "@/lib/plans";
+import { MOBILE_USER_COLUMNS, toMobileUser } from "@/lib/mobile-user";
 import {
   rateLimit,
   getClientIP,
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     const { data: user, error } = await supabase
       .from("users")
       .select(
-        "id, email, name, password_hash, plan, messages_used_today, total_messages, is_new_user, onboarding_complete, whats_new_seen, created_at, timezone, subscription_status, current_period_end"
+        `${MOBILE_USER_COLUMNS}, password_hash`
       )
       .eq("email", normalizedEmail)
       .single();
@@ -114,30 +114,7 @@ export async function POST(req: NextRequest) {
     // Generate token
     const token = await signMobileToken(user.id, user.email);
 
-    // Determine effective plan
-    let plan = user.plan || "Free";
-    if (isVipEmail(user.email)) {
-      plan = "Plus";
-    }
-
-    return NextResponse.json({
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        plan,
-        messagesUsedToday: user.messages_used_today,
-        totalMessages: user.total_messages || 0,
-        isNewUser: user.is_new_user || false,
-        onboardingComplete: user.onboarding_complete ?? false,
-        whatsNewSeen: user.whats_new_seen || false,
-        createdAt: user.created_at || "",
-        timezone: user.timezone || "UTC",
-        subscriptionStatus: user.subscription_status || undefined,
-        currentPeriodEnd: user.current_period_end || undefined,
-      },
-    });
+    return NextResponse.json({ token, user: toMobileUser(user) });
   }
 
   // --- REFRESH ---
@@ -162,7 +139,7 @@ export async function POST(req: NextRequest) {
     const { data: user, error } = await supabase
       .from("users")
       .select(
-        "id, email, name, plan, messages_used_today, total_messages, is_new_user, onboarding_complete, whats_new_seen, created_at, timezone, subscription_status, current_period_end, force_logout"
+        `${MOBILE_USER_COLUMNS}, force_logout`
       )
       .eq("id", payload.sub)
       .single();
@@ -188,29 +165,7 @@ export async function POST(req: NextRequest) {
     // Issue new token
     const newToken = await signMobileToken(user.id, user.email);
 
-    let plan = user.plan || "Free";
-    if (isVipEmail(user.email)) {
-      plan = "Plus";
-    }
-
-    return NextResponse.json({
-      token: newToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        plan,
-        messagesUsedToday: user.messages_used_today,
-        totalMessages: user.total_messages || 0,
-        isNewUser: user.is_new_user || false,
-        onboardingComplete: user.onboarding_complete ?? false,
-        whatsNewSeen: user.whats_new_seen || false,
-        createdAt: user.created_at || "",
-        timezone: user.timezone || "UTC",
-        subscriptionStatus: user.subscription_status || undefined,
-        currentPeriodEnd: user.current_period_end || undefined,
-      },
-    });
+    return NextResponse.json({ token: newToken, user: toMobileUser(user) });
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });

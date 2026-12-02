@@ -7,6 +7,7 @@ import { rateLimit, getClientIP, rateLimitHeaders, RATE_LIMITS, getUserIPKey } f
 import { initializePaymentSchema, validateInput } from '@/lib/validations';
 import { sanitizeErrorForClient } from '@/lib/env';
 import { logPaymentEvent } from '@/lib/payment-events';
+import { APPLE_MANAGED_MESSAGE } from '@/lib/apple-iap';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -48,12 +49,17 @@ export async function POST(request: NextRequest) {
     // Verify user exists and check current plan
     const { data: dbUser, error: userError } = await supabase
       .from('users')
-      .select('plan, subscription_status')
+      .select('plan, subscription_status, billing_provider')
       .eq('id', userId)
       .single();
 
     if (userError || !dbUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+
+    // Prevent double billing: an active App Store subscription is managed on the iPhone.
+    if (dbUser.billing_provider === 'apple' && dbUser.plan !== 'Free') {
+      return NextResponse.json({ error: APPLE_MANAGED_MESSAGE, managedBy: 'apple' }, { status: 409 });
     }
 
     const planTiers: Record<string, number> = { Free: 0, Pro: 1, Plus: 2 };

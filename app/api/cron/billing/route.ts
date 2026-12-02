@@ -97,10 +97,30 @@ export async function GET(req: NextRequest) {
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
+    // Safety net for App Store subscriptions: if Apple's notifications were missed
+    // and the period ended more than 16 days ago (Apple's max billing grace period),
+    // treat the subscription as expired. A later renewal notification or an app
+    // launch (which re-syncs StoreKit entitlements) restores the plan.
+    const appleCutoff = new Date(now.getTime() - 16 * 24 * 60 * 60 * 1000);
+    const { data: staleApple } = await supabase
+      .from('users')
+      .select('id, plan')
+      .eq('billing_provider', 'apple')
+      .neq('plan', 'Free')
+      .lte('current_period_end', appleCutoff.toISOString());
+    for (const appleUser of staleApple ?? []) {
+      await supabase
+        .from('users')
+        .update({ plan: 'Free', subscription_status: 'expired', billing_provider: null, last_paid_plan: appleUser.plan })
+        .eq('id', appleUser.id);
+      console.log(`Apple subscription lapsed (no renewal seen), downgraded user ${appleUser.id}`);
+      results.cancelled++;
+    }
+
     // Find all users whose billing period has ended OR who are past_due/grace_period
     const { data: users, error: fetchError } = await supabase
       .from('users')
-      .select('id, email, name, plan, subscription_status, current_period_end, paystack_authorization, paystack_customer_code, scheduled_plan, retry_count, last_retry_at, grace_period_end')
+      .select('id, email, name, plan, subscription_status, current_period_end, paystack_authorization, paystack_customer_code, scheduled_plan, retry_count, last_retry_at, grace_period_end, billing_provider')
       .neq('plan', 'Free')
       .or(`current_period_end.lte.${now.toISOString()},subscription_status.eq.past_due,subscription_status.eq.grace_period`);
 
@@ -118,6 +138,12 @@ export async function GET(req: NextRequest) {
 
     for (const user of users) {
       results.processed++;
+
+      // App Store subscriptions are billed by Apple and kept in sync by
+      // /api/webhooks/apple — never charge or downgrade them here.
+      if (user.billing_provider === 'apple') {
+        continue;
+      }
 
       // SECURITY: Skip if already processed in this run (duplicate prevention)
       if (processedUsersThisRun.has(user.id)) {

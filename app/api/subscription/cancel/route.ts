@@ -3,6 +3,7 @@ import { getSessionFromRequest } from '@/lib/mobile-auth';
 import { createClient } from '@supabase/supabase-js';
 import { cancelSubscription } from '@/lib/lemonsqueezy';
 import { sendSubscriptionEmail } from '@/lib/email';
+import { APPLE_MANAGED_MESSAGE } from '@/lib/apple-iap';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
 
     const { data: user, error: fetchError } = await supabase
       .from('users')
-      .select('plan, current_period_end, paystack_authorization, lemonsqueezy_subscription_id')
+      .select('plan, current_period_end, paystack_authorization, lemonsqueezy_subscription_id, billing_provider')
       .eq('id', session.user.id)
       .single();
 
@@ -31,6 +32,11 @@ export async function POST(req: NextRequest) {
 
     if (user.plan === 'Free') {
       return NextResponse.json({ error: 'No active subscription found' }, { status: 400 });
+    }
+
+    // App Store subscriptions can only be cancelled by the user in iOS Settings.
+    if (user.billing_provider === 'apple') {
+      return NextResponse.json({ error: APPLE_MANAGED_MESSAGE, managedBy: 'apple' }, { status: 409 });
     }
 
     // ── Lemon Squeezy cancellation ──────────────────────────────────

@@ -10,6 +10,7 @@ import {
   PlanType
 } from "@/lib/paystack";
 import { sendSubscriptionEmail } from "@/lib/email";
+import { APPLE_MANAGED_MESSAGE } from "@/lib/apple-iap";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -33,12 +34,16 @@ export async function POST(req: NextRequest) {
     // Get user's current subscription info
     const { data: user, error: userError } = await supabase
       .from("users")
-      .select("id, email, name, plan, subscription_status, current_period_end, paystack_authorization")
+      .select("id, email, name, plan, subscription_status, current_period_end, paystack_authorization, billing_provider")
       .eq("id", session.user.id)
       .single();
 
     if (userError || !user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    if (user.billing_provider === "apple" && user.plan !== "Free") {
+      return NextResponse.json({ error: APPLE_MANAGED_MESSAGE, managedBy: "apple" }, { status: 409 });
     }
 
     const currentPlan = user.plan;
