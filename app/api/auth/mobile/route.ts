@@ -7,6 +7,12 @@ import {
 } from "@/lib/mobile-auth";
 import { MOBILE_USER_COLUMNS, toMobileUser } from "@/lib/mobile-user";
 import {
+  exchangeAppleCode,
+  findOrCreateSocialUser,
+  verifyAppleIdentityToken,
+  verifyGoogleIdToken,
+} from "@/lib/social-auth";
+import {
   rateLimit,
   getClientIP,
   rateLimitHeaders,
@@ -63,7 +69,7 @@ export async function POST(req: NextRequest) {
     const { data: user, error } = await supabase
       .from("users")
       .select(
-        `${MOBILE_USER_COLUMNS}, password_hash`
+        MOBILE_USER_COLUMNS
       )
       .eq("email", normalizedEmail)
       .single();
@@ -166,6 +172,50 @@ export async function POST(req: NextRequest) {
     const newToken = await signMobileToken(user.id, user.email);
 
     return NextResponse.json({ token: newToken, user: toMobileUser(user) });
+  }
+
+  // --- GOOGLE / APPLE (native sign-in on the phone, verified here) ---
+  if (action === "google" || action === "apple") {
+    try {
+      let result;
+      if (action === "google") {
+        if (typeof body.idToken !== "string") {
+          return NextResponse.json({ error: "Missing Google token" }, { status: 400 });
+        }
+        const google = await verifyGoogleIdToken(body.idToken);
+        result = await findOrCreateSocialUser({ provider: "google", email: google.email, name: google.name });
+      } else {
+        if (typeof body.identityToken !== "string") {
+          return NextResponse.json({ error: "Missing Apple token" }, { status: 400 });
+        }
+        const apple = await verifyAppleIdentityToken(body.identityToken);
+        const fullName = [body.givenName, body.familyName]
+          .filter((v: unknown) => typeof v === "string" && v.trim())
+          .join(" ")
+          .slice(0, 100);
+        const refreshToken =
+          typeof body.authorizationCode === "string" ? await exchangeAppleCode(body.authorizationCode) : null;
+        result = await findOrCreateSocialUser({
+          provider: "apple",
+          email: apple.email,
+          name: fullName || null,
+          appleSub: apple.sub,
+          appleRefreshToken: refreshToken,
+        });
+      }
+
+      if ("error" in result) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
+      const token = await signMobileToken(result.user.id, result.user.email);
+      return NextResponse.json({ token, user: toMobileUser(result.user) });
+    } catch (error) {
+      console.error(`[Mobile auth] ${action} sign-in failed:`, error);
+      return NextResponse.json(
+        { error: `${action === "google" ? "Google" : "Apple"} sign-in failed. Please try again.` },
+        { status: 401 }
+      );
+    }
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });

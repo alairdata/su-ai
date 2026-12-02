@@ -4,6 +4,7 @@ import bcrypt from 'bcrypt';
 import { getSessionFromRequest } from '@/lib/mobile-auth';
 import { rateLimit, getClientIP, rateLimitHeaders, getUserIPKey } from '@/lib/rate-limit';
 import { cancelSubscription as cancelLemonSqueezySubscription } from '@/lib/lemonsqueezy';
+import { revokeAppleToken } from '@/lib/social-auth';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
 
   const { data: user, error: userError } = await supabase
     .from('users')
-    .select('id, email, password_hash, lemonsqueezy_subscription_id')
+    .select('id, email, password_hash, lemonsqueezy_subscription_id, apple_refresh_token')
     .eq('id', userId)
     .single();
   if (userError || !user) {
@@ -59,6 +60,15 @@ export async function POST(req: NextRequest) {
       await cancelLemonSqueezySubscription(user.lemonsqueezy_subscription_id);
     } catch (error) {
       console.error('[Delete account] Lemon Squeezy cancel failed:', error);
+    }
+  }
+
+  // Sign in with Apple users: revoke the Apple login (App Store requirement).
+  if (user.apple_refresh_token) {
+    try {
+      await revokeAppleToken(user.apple_refresh_token);
+    } catch (error) {
+      console.error('[Delete account] Apple token revoke failed:', error);
     }
   }
 

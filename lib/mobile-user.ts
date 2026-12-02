@@ -2,7 +2,7 @@
 import { isVipEmail } from './plans';
 
 export const MOBILE_USER_COLUMNS =
-  'id, email, name, plan, messages_used_today, total_messages, is_new_user, onboarding_complete, whats_new_seen, created_at, timezone, subscription_status, current_period_end, billing_provider';
+  'id, email, name, plan, messages_used_today, total_messages, is_new_user, onboarding_complete, whats_new_seen, created_at, timezone, subscription_status, current_period_end, billing_provider, password_hash';
 
 export type BillingSource = 'apple' | 'web' | 'complimentary' | null;
 
@@ -30,5 +30,7 @@ export function toMobileUser(user: any) {
     subscriptionStatus: user.subscription_status || undefined,
     currentPeriodEnd: user.current_period_end || undefined,
     billingSource,
+    // Google/Apple accounts have no password (used by the delete-account screen). Never send the hash.
+    hasPassword: Boolean(user.password_hash),
   };
 }
