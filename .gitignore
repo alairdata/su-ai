@@ -47,3 +47,6 @@ mixpanel_export_min.json
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+scripts/.comeback-sent.json
+scripts/comeback-preview.html

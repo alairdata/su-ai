@@ -31,10 +31,14 @@ export const APPLE_BUNDLE_ID = process.env.APPLE_BUNDLE_ID || 'com.sounfiltered.
 export const APPLE_PRODUCT_PLANS: Record<string, 'Pro' | 'Plus'> = {
   'com.sounfiltered.ai.pro.monthly': 'Pro',
   'com.sounfiltered.ai.plus.monthly': 'Plus',
+  'com.sounfiltered.ai.plus.yearly': 'Plus',
 };
 
 const PLAN_RANK: Record<string, number> = { Free: 0, Pro: 1, Plus: 2 };
 const PLAN_PRICE_USD: Record<string, number> = { Pro: 4.99, Plus: 9.99 };
+/** List price per product, for revenue logging (yearly Plus is billed once a year). */
+const PRODUCT_PRICE_USD: Record<string, number> = { 'com.sounfiltered.ai.plus.yearly': 99.99 };
+const priceFor = (plan: string, productId?: string) => (productId && PRODUCT_PRICE_USD[productId]) || PLAN_PRICE_USD[plan];
 
 // ── Verification ──────────────────────────────────────────────────────────
 
@@ -266,13 +270,13 @@ export async function applyAppleSubscription(opts: {
       user_id: userId,
       event_type: fromRank === 0 ? 'subscribed' : PLAN_RANK[plan] > fromRank ? 'upgraded' : 'downgraded',
       plan,
-      amount_usd: PLAN_PRICE_USD[plan],
+      amount_usd: priceFor(plan, tx.productId),
     });
     await logPaymentEvent({
       user_id: userId,
       event_type: fromRank === 0 ? 'subscription_created' : 'subscription_updated',
       plan,
-      amount_usd: PLAN_PRICE_USD[plan],
+      amount_usd: priceFor(plan, tx.productId),
       status,
       provider: 'apple',
       metadata: { originalTransactionId: originalTxId, source, notificationType, environment: tx.environment },
@@ -282,13 +286,13 @@ export async function applyAppleSubscription(opts: {
       user_id: userId,
       event_type: 'renewed',
       plan,
-      amount_usd: PLAN_PRICE_USD[plan],
+      amount_usd: priceFor(plan, tx.productId),
     });
     await logPaymentEvent({
       user_id: userId,
       event_type: 'payment_success',
       plan,
-      amount_usd: PLAN_PRICE_USD[plan],
+      amount_usd: priceFor(plan, tx.productId),
       status: 'renewed',
       provider: 'apple',
       metadata: { originalTransactionId: originalTxId, environment: tx.environment },
